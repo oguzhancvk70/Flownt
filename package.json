@@ -1,0 +1,20 @@
+{
+  "name": "flownt",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.21.0",
+  "scripts": {
+    "dev": "pnpm --filter @muhasebe/api dev",
+    "dev:web": "pnpm --filter @muhasebe/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "db:generate": "pnpm --filter @muhasebe/db generate",
+    "db:migrate": "pnpm --filter @muhasebe/db migrate:dev",
+    "db:migrate:deploy": "pnpm --filter @muhasebe/db migrate:deploy",
+    "db:studio": "pnpm --filter @muhasebe/db studio",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "seed:demo": "node scripts/seed-demo.mjs"
+  }
+}

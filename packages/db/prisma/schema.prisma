@@ -1,0 +1,515 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ── Faz 1: Kimlik doğrulama & çoklu şirket temeli ──────────────────────────
+
+enum CompanyRole {
+  OWNER
+  ADMIN
+  ACCOUNTANT
+  VIEWER
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships   CompanyUser[]
+  refreshTokens RefreshToken[]
+}
+
+model Company {
+  id                 String   @id @default(uuid())
+  name               String
+  // ISO 4217 kodu (örn. USD, EUR, TRY) — şirketin fonksiyonel para birimi
+  functionalCurrency String   @default("USD")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  memberships      CompanyUser[]
+  accounts         Account[]
+  fiscalPeriods    FiscalPeriod[]
+  journalEntries   JournalEntry[]
+  businessPartners BusinessPartner[]
+  warehouses       Warehouse[]
+  items            Item[]
+  stockMovements   StockMovement[]
+  taxRates         TaxRate[]
+  invoices         Invoice[]
+  numberSequences  NumberSequence[]
+  cashBankAccounts CashBankAccount[]
+  payments         Payment[]
+}
+
+model CompanyUser {
+  id        String      @id @default(uuid())
+  userId    String
+  companyId String
+  role      CompanyRole
+  createdAt DateTime    @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyId])
+  @@index([companyId])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ── Faz 2: Muhasebe çekirdeği (Hesap Planı + Yevmiye + Mizan) ──────────────
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum NormalBalance {
+  DEBIT
+  CREDIT
+}
+
+model Account {
+  id            String        @id @default(uuid())
+  companyId     String
+  code          String
+  name          String
+  type          AccountType
+  normalBalance NormalBalance
+  parentId      String?
+  isActive      Boolean       @default(true)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  parent            Account?           @relation("AccountHierarchy", fields: [parentId], references: [id])
+  children          Account[]          @relation("AccountHierarchy")
+  journalEntryLines JournalEntryLine[]
+  businessPartners  BusinessPartner[]
+  itemsAsInventory  Item[]             @relation("ItemInventoryAccount")
+  itemsAsCogs       Item[]             @relation("ItemCogsAccount")
+  itemsAsRevenue    Item[]             @relation("ItemRevenueAccount")
+  taxRates          TaxRate[]
+  invoiceLines      InvoiceLine[]
+  cashBankAccount   CashBankAccount?
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@index([parentId])
+}
+
+enum FiscalPeriodStatus {
+  OPEN
+  CLOSED
+}
+
+model FiscalPeriod {
+  id        String             @id @default(uuid())
+  companyId String
+  name      String
+  startDate DateTime
+  endDate   DateTime
+  status    FiscalPeriodStatus @default(OPEN)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  company        Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  journalEntries JournalEntry[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
+}
+
+enum JournalEntryStatus {
+  DRAFT
+  POSTED
+}
+
+enum JournalEntrySourceType {
+  MANUAL
+  INVOICE
+  PAYMENT
+  STOCK_ADJUSTMENT
+  REVERSAL
+}
+
+model JournalEntry {
+  id             String                 @id @default(uuid())
+  companyId      String
+  fiscalPeriodId String
+  entryDate      DateTime
+  reference      String?
+  description    String?
+  status         JournalEntryStatus     @default(DRAFT)
+  sourceType     JournalEntrySourceType @default(MANUAL)
+  sourceId       String?
+  reversalOfId   String?                @unique
+  createdById    String
+  postedById     String?
+  postedAt       DateTime?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  company      Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalPeriod FiscalPeriod       @relation(fields: [fiscalPeriodId], references: [id])
+  lines        JournalEntryLine[]
+  reversalOf   JournalEntry?      @relation("EntryReversal", fields: [reversalOfId], references: [id])
+  reversedBy   JournalEntry?      @relation("EntryReversal")
+  invoice      Invoice?
+  payment      Payment?
+
+  @@index([companyId, entryDate])
+  @@index([companyId, status])
+  @@index([sourceType, sourceId])
+}
+
+model JournalEntryLine {
+  id             String  @id @default(uuid())
+  journalEntryId String
+  accountId      String
+  partnerId      String?
+  // İşlem para birimi tutarları
+  currency       String
+  exchangeRate   Decimal @default(1) @db.Decimal(18, 6)
+  debit          Decimal @default(0) @db.Decimal(18, 4)
+  credit         Decimal @default(0) @db.Decimal(18, 4)
+  // Şirketin fonksiyonel para birimine çevrilmiş tutarlar (defter bunun
+  // üzerinden dengelenir) — debit * exchangeRate / credit * exchangeRate,
+  // işlem anında sabitlenir (geçmişe dönük kur değişimi kayıtları etkilemez)
+  functionalDebit  Decimal @default(0) @db.Decimal(18, 4)
+  functionalCredit Decimal @default(0) @db.Decimal(18, 4)
+  description      String?
+  lineNumber       Int
+
+  journalEntry JournalEntry     @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  account      Account          @relation(fields: [accountId], references: [id])
+  partner      BusinessPartner? @relation(fields: [partnerId], references: [id])
+
+  @@index([journalEntryId])
+  @@index([accountId])
+  @@index([partnerId])
+}
+
+// ── Faz 3: Cari hesap (iş ortakları / alacak-borç alt defteri) ─────────────
+
+enum PartnerType {
+  CUSTOMER
+  VENDOR
+  BOTH
+}
+
+model BusinessPartner {
+  id               String      @id @default(uuid())
+  companyId        String
+  type             PartnerType
+  name             String
+  email            String?
+  phone            String?
+  taxId            String?
+  // Bu carinin bakiyesinin işlediği kontrol hesabı (genelde Alıcılar/Satıcılar)
+  controlAccountId String
+  isActive         Boolean     @default(true)
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  controlAccount    Account            @relation(fields: [controlAccountId], references: [id])
+  journalEntryLines JournalEntryLine[]
+  invoices          Invoice[]
+  payments          Payment[]
+
+  @@index([companyId])
+  @@index([controlAccountId])
+}
+
+// ── Faz 4: Stok (envanter) ─────────────────────────────────────────────────
+
+model Warehouse {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  stockMovements StockMovement[]
+  invoices       Invoice[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+}
+
+enum CostingMethod {
+  FIFO
+  WEIGHTED_AVERAGE
+}
+
+model Item {
+  id                 String        @id @default(uuid())
+  companyId          String
+  sku                String
+  name               String
+  unit               String
+  costingMethod      CostingMethod @default(WEIGHTED_AVERAGE)
+  // Bu kalem satıldığında/tüketildiğinde işlenecek hesaplar
+  inventoryAccountId String
+  cogsAccountId      String
+  revenueAccountId   String
+  isActive           Boolean       @default(true)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  company          Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  inventoryAccount Account         @relation("ItemInventoryAccount", fields: [inventoryAccountId], references: [id])
+  cogsAccount      Account         @relation("ItemCogsAccount", fields: [cogsAccountId], references: [id])
+  revenueAccount   Account         @relation("ItemRevenueAccount", fields: [revenueAccountId], references: [id])
+  stockMovements   StockMovement[]
+  invoiceLines     InvoiceLine[]
+
+  @@unique([companyId, sku])
+  @@index([companyId])
+}
+
+enum StockMovementType {
+  RECEIPT
+  ISSUE
+}
+
+enum StockMovementSourceType {
+  MANUAL
+  INVOICE
+}
+
+model StockMovement {
+  id           String                  @id @default(uuid())
+  companyId    String
+  itemId       String
+  warehouseId  String
+  type         StockMovementType
+  quantity     Decimal                 @db.Decimal(18, 4)
+  // RECEIPT: kullanıcının verdiği birim maliyet. ISSUE: maliyetlendirme
+  // yöntemine (FIFO/ağırlıklı ortalama) göre hesaplanan birim maliyet.
+  unitCost     Decimal                 @db.Decimal(18, 4)
+  movementDate DateTime
+  sourceType   StockMovementSourceType @default(MANUAL)
+  sourceId     String?
+  note         String?
+  createdById  String
+  createdAt    DateTime                @default(now())
+
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  item      Item      @relation(fields: [itemId], references: [id])
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id])
+
+  @@index([companyId, itemId, warehouseId])
+  @@index([itemId, movementDate])
+  @@index([sourceType, sourceId])
+}
+
+// ── Faz 5: Fatura (satış/alış) ──────────────────────────────────────────────
+
+model NumberSequence {
+  id        String @id @default(uuid())
+  companyId String
+  key       String
+  nextValue Int    @default(1)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, key])
+}
+
+model TaxRate {
+  id           String  @id @default(uuid())
+  companyId    String
+  name         String
+  // Örn. 0.20 = %20
+  rate         Decimal @db.Decimal(6, 4)
+  taxAccountId String
+  isActive     Boolean @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  taxAccount   Account       @relation(fields: [taxAccountId], references: [id])
+  invoiceLines InvoiceLine[]
+
+  @@index([companyId])
+}
+
+enum InvoiceType {
+  SALES
+  PURCHASE
+}
+
+enum InvoiceStatus {
+  DRAFT
+  POSTED
+  CANCELLED
+}
+
+model Invoice {
+  id            String        @id @default(uuid())
+  companyId     String
+  type          InvoiceType
+  number        String
+  partnerId     String
+  issueDate     DateTime
+  dueDate       DateTime?
+  warehouseId   String?
+  status        InvoiceStatus @default(DRAFT)
+  currency      String
+  exchangeRate  Decimal       @default(1) @db.Decimal(18, 6)
+  notes         String?
+  // Post edilince ara toplam+vergi olarak hesaplanır; ödeme eşleştirmesinde
+  // (Faz 6) faturanın toplam tutarına karşı fazladan tahsis yapılmasını
+  // engellemek için kullanılır.
+  total                Decimal?  @db.Decimal(18, 4)
+  journalEntryId       String?   @unique
+  cancellationEntryId  String?   @unique
+  createdById   String
+  postedById    String?
+  postedAt      DateTime?
+  cancelledById String?
+  cancelledAt   DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  company           Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  partner           BusinessPartner @relation(fields: [partnerId], references: [id])
+  warehouse         Warehouse?    @relation(fields: [warehouseId], references: [id])
+  journalEntry      JournalEntry? @relation(fields: [journalEntryId], references: [id])
+  lines             InvoiceLine[]
+  paymentAllocations PaymentAllocation[]
+
+  @@unique([companyId, type, number])
+  @@index([companyId, status])
+  @@index([partnerId])
+}
+
+model InvoiceLine {
+  id          String  @id @default(uuid())
+  invoiceId   String
+  itemId      String?
+  // itemId boşsa (hizmet/gider kalemi) hangi hesaba işleneceği burada belirtilir
+  accountId   String?
+  description String
+  quantity    Decimal @default(1) @db.Decimal(18, 4)
+  unitPrice   Decimal @db.Decimal(18, 4)
+  taxRateId   String?
+  lineNumber  Int
+
+  invoice Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  item    Item?    @relation(fields: [itemId], references: [id])
+  account Account? @relation(fields: [accountId], references: [id])
+  taxRate TaxRate? @relation(fields: [taxRateId], references: [id])
+
+  @@index([invoiceId])
+}
+
+// ── Faz 6: Kasa/Banka & Ödemeler ────────────────────────────────────────────
+
+enum CashBankAccountType {
+  CASH
+  BANK
+}
+
+model CashBankAccount {
+  id        String              @id @default(uuid())
+  companyId String
+  accountId String              @unique
+  type      CashBankAccountType
+  name      String
+  bankName  String?
+  iban      String?
+  isActive  Boolean             @default(true)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  account  Account   @relation(fields: [accountId], references: [id])
+  payments Payment[]
+
+  @@index([companyId])
+}
+
+enum PaymentDirection {
+  RECEIPT
+  DISBURSEMENT
+}
+
+enum PaymentStatus {
+  DRAFT
+  POSTED
+  CANCELLED
+}
+
+model Payment {
+  id                  String           @id @default(uuid())
+  companyId           String
+  direction           PaymentDirection
+  partnerId           String
+  cashBankAccountId   String
+  amount              Decimal          @db.Decimal(18, 4)
+  paymentDate         DateTime
+  reference           String?
+  note                String?
+  status              PaymentStatus    @default(DRAFT)
+  journalEntryId      String?          @unique
+  cancellationEntryId String?          @unique
+  createdById         String
+  postedById          String?
+  postedAt            DateTime?
+  cancelledById       String?
+  cancelledAt         DateTime?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  company         Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  partner         BusinessPartner     @relation(fields: [partnerId], references: [id])
+  cashBankAccount CashBankAccount     @relation(fields: [cashBankAccountId], references: [id])
+  journalEntry    JournalEntry?       @relation(fields: [journalEntryId], references: [id])
+  allocations     PaymentAllocation[]
+
+  @@index([companyId, status])
+  @@index([partnerId])
+}
+
+model PaymentAllocation {
+  id        String  @id @default(uuid())
+  paymentId String
+  invoiceId String
+  amount    Decimal @db.Decimal(18, 4)
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+
+  @@index([paymentId])
+  @@index([invoiceId])
+}

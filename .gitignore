@@ -1,0 +1,11 @@
+node_modules/
+dist/
+build/
+.next/
+.claude/
+.env
+.env.*.local
+*.log
+.DS_Store
+coverage/
+packages/db/generated/
