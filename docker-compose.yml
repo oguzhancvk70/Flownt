@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: muhasebe_dev_password
       POSTGRES_DB: muhasebe
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./docker/initdb:/docker-entrypoint-initdb.d

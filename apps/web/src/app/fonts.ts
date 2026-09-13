@@ -1,19 +1,12 @@
-import { Archivo, IBM_Plex_Mono, Inter } from "next/font/google";
+import { Inter } from "next/font/google";
 
-export const displayFont = Archivo({
+// Dala's spec calls for a single typeface (PPNeueMontreal, sub: Inter)
+// across every context — display headlines and body copy alike, with
+// weight 200 for body and weight 400 for headings carrying the hierarchy
+// through scale, not boldness. One font object, one CSS variable; globals.css
+// aliases --font-mono/--font-body to it too.
+export const displayFont = Inter({
   subsets: ["latin"],
-  weight: ["700", "800", "900"],
+  weight: ["200", "400", "600", "700"],
   variable: "--font-display",
-});
-
-export const monoFont = IBM_Plex_Mono({
-  subsets: ["latin"],
-  weight: ["500", "600"],
-  variable: "--font-mono",
-});
-
-export const bodyFont = Inter({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-body",
 });

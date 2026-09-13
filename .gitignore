@@ -9,3 +9,4 @@ build/
 .DS_Store
 coverage/
 packages/db/generated/
+.claude/structure.md

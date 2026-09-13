@@ -10,7 +10,6 @@ export function LanguageToggle() {
       <button
         type="button"
         className={`btn btn-ghost ${locale === "tr" ? "active" : ""}`}
-        style={locale === "tr" ? { background: "var(--color-neutral-bg)", color: "var(--color-text)" } : undefined}
         onClick={() => setLocale("tr")}
       >
         TR
@@ -18,7 +17,6 @@ export function LanguageToggle() {
       <button
         type="button"
         className={`btn btn-ghost ${locale === "en" ? "active" : ""}`}
-        style={locale === "en" ? { background: "var(--color-neutral-bg)", color: "var(--color-text)" } : undefined}
         onClick={() => setLocale("en")}
       >
         EN

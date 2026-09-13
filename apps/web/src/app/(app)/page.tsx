@@ -45,6 +45,8 @@ export default function DashboardPage() {
   const currency = currentCompany.functionalCurrency;
   const currentEarnings = balanceSheet?.equity.find((e) => e.accountId === null)?.balance ?? "0";
   const isProfit = Number(currentEarnings) >= 0;
+  const totalAssets = Number(balanceSheet?.totalAssets ?? 0);
+  const share = (v: string | number | undefined) => (totalAssets > 0 ? Math.abs(Number(v ?? 0)) / totalAssets : 0);
 
   return (
     <>
@@ -61,21 +63,25 @@ export default function DashboardPage() {
             icon={<LayersIcon size={22} />}
             label={t("dashboard.totalAssets")}
             value={formatCompactMoney(balanceSheet?.totalAssets ?? "0", currency)}
+            ratio={totalAssets > 0 ? 1 : 0}
           />
           <StatCircle
             icon={<ScaleIcon size={22} />}
             label={t("dashboard.totalLiabilities")}
             value={formatCompactMoney(balanceSheet?.totalLiabilities ?? "0", currency)}
+            ratio={share(balanceSheet?.totalLiabilities)}
           />
           <StatCircle
             icon={<PieIcon size={22} />}
             label={t("dashboard.totalEquity")}
             value={formatCompactMoney(balanceSheet?.totalEquity ?? "0", currency)}
+            ratio={share(balanceSheet?.totalEquity)}
           />
           <StatCircle
             icon={isProfit ? <TrendUpIcon size={22} /> : <TrendDownIcon size={22} />}
             label={t("dashboard.netIncome")}
             value={formatCompactMoney(currentEarnings, currency)}
+            ratio={share(currentEarnings)}
             tone={isProfit ? "success" : "danger"}
             delta={
               <>

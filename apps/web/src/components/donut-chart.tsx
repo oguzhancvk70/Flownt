@@ -14,13 +14,13 @@ interface DonutChartProps {
   size?: number;
 }
 
-// Fixed categorical order (validated: node scripts/validate_palette.js against
-// our #f8f4ea surface — passes lightness/chroma/CVD/normal-vision; the four
-// contrast WARNs are why every slice also carries a visible legend label,
-// which is the required relief channel). "Other" folds past 6 into muted gray
-// rather than generating a 7th/8th hue.
-const SERIES_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#4a3aa7"];
-const OTHER_COLOR = "#9a9484";
+// Dala is void-black with one primary accent (electric iris) and one
+// highlight (saffron): the largest slice takes the accent, the second the
+// highlight, the rest step down through the neutral text ramp — an
+// "emphasis" encoding, not a multi-hue categorical set. Every slice still
+// carries a visible legend label so identity never rests on color alone.
+const SERIES_COLORS = ["#6a00f4", "#ffd6a5", "#fff4e8", "#9d5cff", "#cbb8e6", "rgba(255,214,165,0.45)"];
+const OTHER_COLOR = "rgba(255,214,165,0.18)";
 const MAX_SLICES = 6;
 
 function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {

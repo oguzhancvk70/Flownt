@@ -37,7 +37,7 @@ export default function RegisterPage() {
     <div className="centered-screen">
       <div className="auth-card">
         <div className="flex-between" style={{ marginBottom: 16 }}>
-          <span className="brand-mark">{t("common.appName")}</span>
+          <img src="/logo.jpeg" alt={t("common.appName")} className="brand-logo" />
           <LanguageToggle />
         </div>
         <Card>

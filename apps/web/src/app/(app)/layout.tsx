@@ -54,7 +54,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="sidebar-brand">{t("common.appName")}</div>
+        <Link href="/" className="sidebar-brand">
+          <img src="/logo.jpeg" alt={t("common.appName")} className="sidebar-logo" />
+        </Link>
         <nav className="sidebar-nav">
           {NAV_ITEMS.map((item) => (
             <Link
